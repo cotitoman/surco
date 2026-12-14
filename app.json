@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "Surco",
+    "slug": "surco",
+    "scheme": "surco",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "cl.surco.app",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/favicon.png",
+      "name": "Surco"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Surco usa la cámara para leer el código de barras de tus discos.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Surco usa tus fotos para añadir la portada o el sello de un disco."
+        }
+      ]
+    ],
+    "experiments": {
+      "baseUrl": "/surco"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>%WEB_TITLE%</title>
+    <meta name="description" content="Tu biblioteca de vinilos: elige qué escuchar, descubre qué comprar." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Surco" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0F1124" media="(prefers-color-scheme: dark)" />
+    <link rel="apple-touch-icon" href="/surco/icon.png" />
+    <link rel="manifest" href="/surco/manifest.webmanifest" />
+    <style id="expo-reset">
+      html, body { height: 100%; }
+      body { margin: 0; overflow: hidden; overscroll-behavior: none; background: #FFFFFF; }
+      @media (prefers-color-scheme: dark) { body { background: #0F1124; } }
+      #root { display: flex; height: 100%; flex: 1; }
+      /* Con letra menor a 16px, iOS agranda la página al tocar un campo. */
+      input, textarea { font-size: 16px !important; }
+    </style>
+  </head>
+  <body>
+    <noscript>Activa JavaScript para usar Surco.</noscript>
+    <div id="root"></div>
+    <script>
+      if ('serviceWorker' in navigator && location.pathname.startsWith('/surco')) navigator.serviceWorker.register('/surco/sw.js');
+    </script>
+  </body>
+</html>

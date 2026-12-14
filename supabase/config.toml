@@ -1,0 +1,8 @@
+project_id = "surco"
+
+# Cada función comprueba la sesión por su cuenta (ver _shared/http.ts).
+[functions.discogs]
+verify_jwt = false
+
+[functions.recomendar]
+verify_jwt = false
