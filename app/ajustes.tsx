@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Linking, Platform, ScrollView, Switch, View } from 'react-native';
-import { connectDiscogs, disconnectDiscogs, discogsMode, importCollection } from '../src/lib/catalog';
+import { checkDiscogs, connectDiscogs, disconnectDiscogs, discogsMode, importCollection } from '../src/lib/catalog';
 import { getClientId, setClientId, spotifyRedirect } from '../src/lib/spotify';
 import { load, save } from '../src/lib/storage';
 import { useStore } from '../src/lib/store';
@@ -40,7 +40,9 @@ function Discogs() {
   const [mode, setMode] = useState(discogsMode());
   const [token, setToken] = useState('');
   const [user, setUser] = useState('');
+  const { profile } = useStore();
   useEffect(() => { void load('discogs_user', '').then(setUser); }, []);
+  useEffect(() => { void checkDiscogs().then(setMode); }, [profile?.id]);
   return (
     <Section title="Discogs">
       {mode === 'clave' ? <T>Conectado con tu clave. Las búsquedas usan el catálogo completo de Discogs.</T> : (

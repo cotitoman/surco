@@ -3,13 +3,31 @@ import type { Release } from './types.ts';
 import { fromDiscogsCollection, fromDiscogsDetail, fromDiscogsSearch, fromMusicBrainz } from './mappers.ts';
 import { albumKey, norm, sameArtist } from './text.ts';
 import { BEATLES_CHILE } from '../data/beatlesChile.ts';
-import { callFunction, hasSession } from './supabase';
+import { ServerError, callFunction, hasSession } from './supabase';
 import { secret } from './storage';
 
 const TOKEN = 'discogs_token';
 let token: string | null = null;
 export async function initCatalog() { token = await secret.get(TOKEN); }
-export const discogsMode = (): 'servidor' | 'clave' | null => (token ? 'clave' : hasSession() ? 'servidor' : null);
+export const discogsMode = (): 'servidor' | 'clave' | null => (token ? 'clave' : hasSession() && Date.now() > noKeyUntil ? 'servidor' : null);
+
+// Si al servidor le falta la clave de Discogs, se usa MusicBrainz y se vuelve a probar en unos minutos.
+let noKeyUntil = 0;
+async function viaServer(path: string, params: Params): Promise<any> {
+  try { return await callFunction('discogs', { path, params }); } catch (e) {
+    if (e instanceof ServerError && e.status === 503) noKeyUntil = Date.now() + 5 * 60_000;
+    throw e;
+  }
+}
+/** Modo real de conexión, preguntándole al servidor si tiene clave. */
+export async function checkDiscogs() {
+  if (!token && hasSession()) { noKeyUntil = 0; await viaServer('/estado', {}).catch(() => {}); }
+  return discogsMode();
+}
+async function discogsOr<T>(main: () => Promise<T>, other: () => Promise<T>): Promise<T> {
+  if (discogsMode()) try { return await main(); } catch (e) { if (discogsMode()) throw e; }
+  return other();
+}
 
 // Ambos catálogos piden identificar la app; los navegadores no dejan cambiar esta cabecera.
 const AGENT: Record<string, string> = Platform.OS === 'web' ? {} : { 'User-Agent': 'Surco/1.0' };
@@ -19,7 +37,7 @@ const query = (p: Params) => Object.entries(p).filter(([, v]) => v !== undefined
   .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&');
 
 async function discogs(path: string, params: Params = {}): Promise<any> {
-  if (!token) return callFunction('discogs', { path, params });
+  if (!token) return viaServer(path, params);
   const res = await fetch(`https://api.discogs.com${path}?${query(params)}`, { headers: { Authorization: `Discogs token=${token}`, ...AGENT } });
   if (res.status === 401) throw new Error('Discogs no acepta tu clave. Revísala en Ajustes.');
   if (res.status === 429) throw new Error('Discogs pide una pausa. Espera un minuto y prueba otra vez.');
@@ -65,10 +83,12 @@ export interface Page { results: Release[]; more: boolean; from: 'Discogs' | 'Mu
 
 export async function searchCatalog(o: { q?: string; barcode?: string; country?: string; page?: number }): Promise<Page> {
   const page = o.page ?? 1;
-  if (discogsMode()) {
+  return discogsOr<Page>(async () => {
     const j = await discogs('/database/search', { type: 'release', format: 'Vinyl', q: o.q, barcode: o.barcode, country: o.country, page, per_page: 40 });
     return { results: (j.results ?? []).map(fromDiscogsSearch), more: page < (j.pagination?.pages ?? 1), from: 'Discogs' };
-  }
+  }, () => searchMusicBrainz(o, page));
+}
+async function searchMusicBrainz(o: { q?: string; barcode?: string; country?: string }, page: number): Promise<Page> {
   const terms = lucene(o.q ?? '').split(/\s+/).filter(Boolean).map(t => `(release:${t} OR artist:${t})`);
   if (o.barcode) terms.push(`barcode:${lucene(o.barcode)}`); else terms.push(VINYL);
   if (o.country === 'Chile') terms.push('country:CL');
@@ -84,8 +104,7 @@ export async function getDetails(r: Release): Promise<Release> {
     return out;
   };
   const [kind, id] = [r.id.slice(0, r.id.indexOf(':')), r.id.slice(r.id.indexOf(':') + 1)];
-  if (kind === 'd' && discogsMode()) return merge(fromDiscogsDetail(await discogs(`/releases/${id}`), r.id));
-  if (kind === 'dm' && discogsMode()) return merge(fromDiscogsDetail(await discogs(`/masters/${id}`), r.id));
+  if (kind === 'd' || kind === 'dm') return discogsOr(async () => merge(fromDiscogsDetail(await discogs(`/${kind === 'd' ? 'releases' : 'masters'}/${id}`), r.id)), async () => r);
   if (kind === 'm') return merge(fromMusicBrainz(await mb(`/release/${id}`, { inc: 'recordings+release-groups+genres+labels+artist-credits' })));
   return r;
 }
@@ -95,26 +114,26 @@ export async function resolveAlbum(artist: string, title: string): Promise<Relea
   const want = albumKey(artist, title);
   const ok = (r: Release) => sameArtist(r.artist, artist) &&
     (albumKey(r.artist, r.title) === want || norm(r.title).startsWith(norm(title)) || norm(title).startsWith(norm(r.title)));
-  let found: Release[];
-  if (discogsMode()) {
+  const found = await discogsOr<Release[]>(async () => {
     const j = await discogs('/database/search', { type: 'master', format: 'Vinyl', artist, release_title: title, per_page: 10 });
-    found = (j.results ?? []).map(fromDiscogsSearch);
-  } else {
+    return (j.results ?? []).map(fromDiscogsSearch);
+  }, async () => {
     const j = await mb('/release', { query: `artist:"${lucene(artist)}" AND release:"${lucene(title)}" AND ${VINYL}`, limit: 10 });
-    found = (j.releases ?? []).map(fromMusicBrainz);
-  }
+    return (j.releases ?? []).map(fromMusicBrainz);
+  });
   return found.find(r => ok(r) && albumKey(r.artist, r.title) === want) ?? found.find(ok) ?? null;
 }
 
 /** Álbumes en vinilo de un artista o estilo, para las sugerencias sin IA. */
 export async function albumsBy(o: { artist?: string; style?: string }): Promise<Release[]> {
-  if (discogsMode()) {
+  return discogsOr<Release[]>(async () => {
     const j = await discogs('/database/search', { type: 'master', format: 'Album', artist: o.artist, style: o.style, per_page: 40 });
     return (j.results ?? []).map(fromDiscogsSearch).filter((r: Release) => !o.artist || sameArtist(r.artist, o.artist));
-  }
-  if (!o.artist) return [];
-  const j = await mb('/release', { query: `artist:"${lucene(o.artist)}" AND primarytype:album AND status:official AND ${VINYL}`, limit: 60 });
-  return (j.releases ?? []).map(fromMusicBrainz).filter((r: Release) => sameArtist(r.artist, o.artist!));
+  }, async () => {
+    if (!o.artist) return [];
+    const j = await mb('/release', { query: `artist:"${lucene(o.artist)}" AND primarytype:album AND status:official AND ${VINYL}`, limit: 60 });
+    return (j.releases ?? []).map(fromMusicBrainz).filter((r: Release) => sameArtist(r.artist, o.artist!));
+  });
 }
 
 /** Importa la colección pública (o propia) de alguien en Discogs. */

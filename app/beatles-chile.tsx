@@ -25,7 +25,7 @@ export default function BeatlesChile() {
     social.searchCommunity('beatles chile').then(setExtra).catch(() => {});
     if (discogsMode()) {
       setLive(await load<Release[]>('beatles_chile', []));
-      try { const r = await beatlesChileLive(); setLive(r); void save('beatles_chile', r); } catch (e) { setError(errorText(e)); }
+      try { const r = await beatlesChileLive(); setLive(r); void save('beatles_chile', r); } catch (e) { if (discogsMode()) setError(errorText(e)); }
     }
     setBusy(false);
   }, []);
